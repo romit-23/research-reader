@@ -17,10 +17,10 @@ def get_auth_headers():
             "email": "tester@test.com",
             "password": "password123"
         })
-        token = login_res.json()["access_token"]
+        token = login_res.cookies["reader_session"]
         user_id = login_res.json()["user"]["id"]
     else:
-        token = signup_res.json()["access_token"]
+        token = signup_res.cookies["reader_session"]
         user_id = signup_res.json()["user"]["id"]
     return {"Authorization": f"Bearer {token}"}, user_id
 
