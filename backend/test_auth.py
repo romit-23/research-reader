@@ -23,7 +23,7 @@ def test_auth_and_user_isolation():
         assert alice_signup.status_code == 201
         alice_data = alice_signup.json()
 
-    alice_token = alice_data["access_token"]
+    alice_token = (alice_login if alice_signup.status_code == 400 else alice_signup).cookies["reader_session"]
     alice_headers = {"Authorization": f"Bearer {alice_token}"}
     print("[PASS] Alice signup / login")
 
@@ -51,7 +51,7 @@ def test_auth_and_user_isolation():
     print("[PASS] /api/auth/me profile verified")
 
     # 5. Unauthenticated request to /api/documents fails with 401
-    unauth_res = client.get("/api/documents")
+    unauth_res = TestClient(app).get("/api/documents")
     assert unauth_res.status_code == 401
     print("[PASS] Unauthenticated access blocked with 401")
 
@@ -104,7 +104,7 @@ def test_auth_and_user_isolation():
         assert bob_signup.status_code == 201
         bob_data = bob_signup.json()
 
-    bob_token = bob_data["access_token"]
+    bob_token = (bob_login if bob_signup.status_code == 400 else bob_signup).cookies["reader_session"]
     bob_headers = {"Authorization": f"Bearer {bob_token}"}
     print("[PASS] Bob signup / login")
 

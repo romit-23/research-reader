@@ -105,11 +105,7 @@ npm ci
 npm run dev
 ```
 
-The frontend connects to `http://localhost:8000` by default. To use another API host, create `frontend/.env.local` and restart the frontend:
-
-```dotenv
-VITE_API_URL=http://localhost:8000
-```
+The dev server forwards `/api` to `http://127.0.0.1:8000`. To use another API host, change the proxy target in `frontend/vite.config.ts`. When deploying to Vercel, put your backend address in the `/api` rewrite in `frontend/vercel.json`. Keep the site and the API on one address: the login cookie depends on it.
 
 ### 3. Configure AI
 
@@ -124,6 +120,8 @@ Server-side defaults can also be configured in `backend/.env`:
 | `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `DEEPSEEK_API_KEY` | Optional server-side provider keys |
 | `OLLAMA_BASE_URL` | Local Ollama endpoint |
 | `OLLAMA_ALLOWED_URLS` | Other Ollama addresses users may choose, comma-separated. All others are refused |
+| `MAX_UPLOAD_MB` | Largest PDF a user may upload, 50 by default |
+| `COOKIE_SECURE` | Send the login cookie over HTTPS only. On by default in `prod` |
 | `CORS_ORIGINS` | Extra websites allowed to call the API, comma-separated |
 | `ENVIRONMENT` | `prod` for the cloud-provider default; `local` for the Ollama default |
 | `DATABASE_URL` | SQLite or PostgreSQL connection string |

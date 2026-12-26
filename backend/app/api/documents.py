@@ -19,6 +19,7 @@ from app.schemas.schemas import (
 )
 from app.core.config import STORAGE_DIR
 from app.core.deps import get_current_user
+from app.core.limits import check_pdf
 from app.services.chunking import chunk_document, ensure_document_chunked
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -45,6 +46,7 @@ async def upload_document(
 
     # Read binary bytes
     file_bytes = await file.read()
+    check_pdf(file_bytes)
     file_size = len(file_bytes)
 
     # Save file to disk cache
@@ -175,6 +177,7 @@ async def reupload_document_file(
         raise HTTPException(status_code=404, detail="Document not found")
 
     file_bytes = await file.read()
+    check_pdf(file_bytes)
     file_path = STORAGE_DIR / doc.filename
     try:
         with open(file_path, "wb") as f:

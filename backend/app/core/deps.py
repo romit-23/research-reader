@@ -1,26 +1,33 @@
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from app.database.session import get_db
 from app.database.models import User
 from app.core.security import decode_access_token
-from app.core.config import ADMIN_EMAILS
+from app.core.config import ADMIN_EMAILS, SESSION_COOKIE
 
 security = HTTPBearer(auto_error=False)
 
-def get_current_user(
+def get_token(
+    request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
+) -> str | None:
+    """The web app sends a cookie. Other clients may send a Bearer header."""
+    return credentials.credentials if credentials else request.cookies.get(SESSION_COOKIE)
+
+def get_current_user(
+    token: str | None = Depends(get_token),
     db: Session = Depends(get_db)
 ) -> User:
     """Retrieve currently authenticated user from Bearer token"""
-    if not credentials:
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required. Please log in.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    payload = decode_access_token(credentials.credentials)
+    payload = decode_access_token(token)
     if not payload or "sub" not in payload:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -40,14 +47,14 @@ def get_current_user(
     return user
 
 def get_optional_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    token: str | None = Depends(get_token),
     db: Session = Depends(get_db)
 ):
     """Retrieve currently authenticated user from Bearer token, or None if not authenticated."""
-    if not credentials:
+    if not token:
         return None
 
-    payload = decode_access_token(credentials.credentials)
+    payload = decode_access_token(token)
     if not payload or "sub" not in payload:
         return None
 

@@ -65,6 +65,16 @@ SECRET_KEY = load_secret_key(os.getenv("SECRET_KEY"), IS_LOCAL)
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
 
+# The login token lives in a cookie that page scripts cannot read
+SESSION_COOKIE = "reader_session"
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "true" if IS_PROD else "false").strip().lower() == "true"
+
+# Wrong passwords allowed per account before logins pause
+LOGIN_MAX_FAILURES = 10
+LOGIN_WINDOW_SECONDS = 15 * 60
+
+MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
+
 # Admin authorization
 _raw_admin_emails = os.getenv("ADMIN_EMAILS", "")
 ADMIN_EMAILS = {e.strip().lower() for e in _raw_admin_emails.split(",") if e.strip()}

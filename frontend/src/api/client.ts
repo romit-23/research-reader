@@ -10,10 +10,14 @@ import type {
   AuthResponse
 } from '../types';
 
-const rawApiBase = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-const API_BASE = rawApiBase.replace(/\/+$/, '');
+// The API is on the same address as the site: the dev server and vercel.json forward /api to the backend.
+// This keeps the login cookie first-party, so browsers do not block it.
+const API_BASE = '';
 
-const TOKEN_KEY = 'research_reader_auth_token';
+// The login itself is in a cookie that scripts cannot read. This only remembers that there may be one.
+const SIGNED_IN_KEY = 'research_reader_signed_in';
+// Earlier versions kept the login token here
+localStorage.removeItem('research_reader_auth_token');
 const AI_SETTINGS_KEY = 'research_reader_ai_settings';
 
 export const DEFAULT_AI_SETTINGS: AISettings = {
@@ -42,26 +46,18 @@ export function setStoredAISettings(settings: AISettings): void {
   localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(settings));
 }
 
-export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+export function mayBeSignedIn(): boolean {
+  return localStorage.getItem(SIGNED_IN_KEY) === 'true';
 }
 
-export function setStoredToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
+function rememberSignedIn(signedIn: boolean): void {
+  if (signedIn) localStorage.setItem(SIGNED_IN_KEY, 'true');
+  else localStorage.removeItem(SIGNED_IN_KEY);
 }
 
-export function clearStoredToken(): void {
-  localStorage.removeItem(TOKEN_KEY);
-}
-
-function getAuthHeaders(extraHeaders: Record<string, string> = {}): Record<string, string> {
-  const token = getStoredToken();
+function getAIHeaders(extraHeaders: Record<string, string> = {}): Record<string, string> {
   const aiSettings = getStoredAISettings();
   const headers: Record<string, string> = { ...extraHeaders };
-
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
 
   // Forward client-side BYOK configuration
   if (aiSettings.provider) {
@@ -93,7 +89,7 @@ export async function apiSignup(data: { email: string; username: string; passwor
     throw new Error(err.detail || 'Failed to sign up');
   }
   const result: AuthResponse = await res.json();
-  setStoredToken(result.access_token);
+  rememberSignedIn(true);
   return result;
 }
 
@@ -108,26 +104,32 @@ export async function apiLogin(data: { email: string; password: string }): Promi
     throw new Error(err.detail || 'Invalid email or password');
   }
   const result: AuthResponse = await res.json();
-  setStoredToken(result.access_token);
+  rememberSignedIn(true);
   return result;
 }
 
 export async function apiGetMe(): Promise<User> {
   const res = await fetch(`${API_BASE}/api/auth/me`, {
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) {
-    clearStoredToken();
+    if (res.status === 401) rememberSignedIn(false);
     throw new Error('Session expired or invalid. Please log in.');
   }
   return res.json();
+}
+
+export async function apiLogout(): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/auth/logout`, { method: 'POST' });
+  if (!res.ok) throw new Error('Could not log out. Please try again.');
+  rememberSignedIn(false);
 }
 
 // --- Documents Endpoints ---
 
 export async function getDocuments(): Promise<DocumentMeta[]> {
   const res = await fetch(`${API_BASE}/api/documents`, {
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to fetch documents');
   return res.json();
@@ -138,7 +140,7 @@ export async function uploadDocument(file: File): Promise<DocumentMeta> {
   formData.append('file', file);
   const res = await fetch(`${API_BASE}/api/documents/upload`, {
     method: 'POST',
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
     body: formData,
   });
   if (!res.ok) {
@@ -153,7 +155,7 @@ export async function reuploadDocumentFile(id: string, file: File): Promise<Docu
   formData.append('file', file);
   const res = await fetch(`${API_BASE}/api/documents/${id}/reupload`, {
     method: 'POST',
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
     body: formData,
   });
   if (!res.ok) {
@@ -165,21 +167,20 @@ export async function reuploadDocumentFile(id: string, file: File): Promise<Docu
 
 export async function getDocument(id: string): Promise<DocumentMeta> {
   const res = await fetch(`${API_BASE}/api/documents/${id}`, {
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to fetch document details');
   return res.json();
 }
 
 export function getDocumentFileUrl(id: string): string {
-  // We can pass token via query parameter or fetch with bearer
   return `${API_BASE}/api/documents/${id}/file`;
 }
 
-// Helper to fetch protected PDF binary with bearer token
+// Helper to fetch protected PDF binary
 export async function fetchDocumentFileBlob(id: string): Promise<Blob> {
   const res = await fetch(`${API_BASE}/api/documents/${id}/file`, {
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to load document file');
   return res.blob();
@@ -188,7 +189,7 @@ export async function fetchDocumentFileBlob(id: string): Promise<Blob> {
 export async function updateProgress(id: string, lastPage: number, progressPercent?: number): Promise<DocumentMeta> {
   const res = await fetch(`${API_BASE}/api/documents/${id}/progress`, {
     method: 'PATCH',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    headers: getAIHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ last_page: lastPage, progress_percent: progressPercent }),
   });
   if (!res.ok) throw new Error('Failed to update progress');
@@ -198,7 +199,7 @@ export async function updateProgress(id: string, lastPage: number, progressPerce
 export async function deleteDocument(id: string): Promise<void> {
   const res = await fetch(`${API_BASE}/api/documents/${id}`, {
     method: 'DELETE',
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to delete document');
 }
@@ -207,7 +208,7 @@ export async function deleteDocument(id: string): Promise<void> {
 
 export async function getAnnotations(docId: string): Promise<Annotation[]> {
   const res = await fetch(`${API_BASE}/api/documents/${docId}/annotations`, {
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to fetch annotations');
   return res.json();
@@ -225,7 +226,7 @@ export async function createAnnotation(
 ): Promise<Annotation> {
   const res = await fetch(`${API_BASE}/api/documents/${docId}/annotations`, {
     method: 'POST',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    headers: getAIHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(data),
   });
   if (!res.ok) throw new Error('Failed to create annotation');
@@ -235,7 +236,7 @@ export async function createAnnotation(
 export async function deleteAnnotation(annotationId: string): Promise<void> {
   const res = await fetch(`${API_BASE}/api/annotations/${annotationId}`, {
     method: 'DELETE',
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to delete annotation');
 }
@@ -246,7 +247,7 @@ export async function updateAnnotation(
 ): Promise<Annotation> {
   const res = await fetch(`${API_BASE}/api/annotations/${annotationId}`, {
     method: 'PATCH',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    headers: getAIHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(data),
   });
   if (!res.ok) throw new Error('Failed to update annotation');
@@ -257,7 +258,7 @@ export async function updateAnnotation(
 
 export async function getDocumentNotes(docId: string): Promise<DocumentNote> {
   const res = await fetch(`${API_BASE}/api/documents/${docId}/notes`, {
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to fetch notes');
   return res.json();
@@ -266,7 +267,7 @@ export async function getDocumentNotes(docId: string): Promise<DocumentNote> {
 export async function updateDocumentNotes(docId: string, content: string): Promise<DocumentNote> {
   const res = await fetch(`${API_BASE}/api/documents/${docId}/notes`, {
     method: 'PUT',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    headers: getAIHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ content }),
   });
   if (!res.ok) throw new Error('Failed to update notes');
@@ -283,7 +284,7 @@ export async function fetchAIDeepDive(
 ): Promise<AIDeepDiveResponse> {
   const res = await fetch(`${API_BASE}/api/ai/deep-dive`, {
     method: 'POST',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    headers: getAIHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       selected_text: selectedText,
       mode,
@@ -307,7 +308,7 @@ export async function fetchAIChat(
 ): Promise<AIChatResponse> {
   const res = await fetch(`${API_BASE}/api/ai/chat`, {
     method: 'POST',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    headers: getAIHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       document_id: documentId,
       question,
@@ -329,7 +330,7 @@ export async function fetchAISummary(
 ): Promise<AIChatResponse> {
   const res = await fetch(`${API_BASE}/api/ai/summary`, {
     method: 'POST',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    headers: getAIHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       document_id: documentId,
       mode,
@@ -344,7 +345,7 @@ export async function fetchAISummary(
 
 export async function getAIProviders(): Promise<AIProvidersInfo> {
   const res = await fetch(`${API_BASE}/api/ai/providers`, {
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to fetch AI providers info');
   return res.json();
@@ -358,7 +359,7 @@ export async function testAIConnection(
 ): Promise<{ success: boolean; provider: string; message: string; models?: string[] }> {
   const res = await fetch(`${API_BASE}/api/ai/test-connection`, {
     method: 'POST',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    headers: getAIHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       provider,
       api_key: apiKey,
@@ -380,7 +381,7 @@ export async function fetchProviderModels(
 ): Promise<{ success: boolean; provider: string; models: { id: string; name: string }[]; message?: string }> {
   const res = await fetch(`${API_BASE}/api/ai/fetch-models`, {
     method: 'POST',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    headers: getAIHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       provider,
       api_key: apiKey,
@@ -398,7 +399,7 @@ export async function fetchProviderModels(
 
 export async function getAdminHealth(): Promise<any> {
   const res = await fetch(`${API_BASE}/api/admin/health`, {
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to fetch admin health');
   return res.json();
@@ -417,7 +418,7 @@ export async function getAdminTableRecords(
   if (search) params.append('search', search);
 
   const res = await fetch(`${API_BASE}/api/admin/tables/${tableName}?${params.toString()}`, {
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error(`Failed to fetch table records for ${tableName}`);
   return res.json();
@@ -425,7 +426,7 @@ export async function getAdminTableRecords(
 
 export async function getAdminRagDocuments(): Promise<any[]> {
   const res = await fetch(`${API_BASE}/api/admin/rag/documents`, {
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to fetch RAG documents status');
   return res.json();
@@ -443,7 +444,7 @@ export async function triggerDocumentChunking(
 
   const res = await fetch(`${API_BASE}/api/admin/rag/chunk/${docId}?${params.toString()}`, {
     method: 'POST',
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to trigger chunking');
   return res.json();
@@ -451,7 +452,7 @@ export async function triggerDocumentChunking(
 
 export async function getAdminDocumentChunks(docId: string): Promise<any[]> {
   const res = await fetch(`${API_BASE}/api/admin/rag/chunks/${docId}`, {
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to fetch document chunks');
   return res.json();
@@ -464,7 +465,7 @@ export async function testRagSearch(
 ): Promise<any> {
   const res = await fetch(`${API_BASE}/api/admin/rag/test-search`, {
     method: 'POST',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    headers: getAIHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ query, document_id: documentId, top_k: topK }),
   });
   if (!res.ok) throw new Error('Failed to run RAG search test');
@@ -485,7 +486,7 @@ export async function chunkUserDocument(
 
   const res = await fetch(`${API_BASE}/api/documents/${docId}/chunk?${params.toString()}`, {
     method: 'POST',
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to process and chunk document');
   return res.json();
@@ -493,7 +494,7 @@ export async function chunkUserDocument(
 
 export async function getUserDocumentChunks(docId: string): Promise<any[]> {
   const res = await fetch(`${API_BASE}/api/documents/${docId}/chunks`, {
-    headers: getAuthHeaders(),
+    headers: getAIHeaders(),
   });
   if (!res.ok) throw new Error('Failed to fetch document chunks');
   return res.json();
@@ -506,7 +507,7 @@ export async function searchUserDocumentChunks(
 ): Promise<any> {
   const res = await fetch(`${API_BASE}/api/documents/${docId}/rag-search`, {
     method: 'POST',
-    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    headers: getAIHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ query, top_k: topK }),
   });
   if (!res.ok) throw new Error('Failed to search document chunks');

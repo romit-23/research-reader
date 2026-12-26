@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from app.core.config import CORS_ORIGINS
+from app.core.limits import BodySizeLimitMiddleware
 from app.database.session import Base, engine
 from app.api import documents, annotations, notes, ai, auth, admin
 
@@ -22,11 +23,13 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# CORS configuration
+app.add_middleware(BodySizeLimitMiddleware)
+
+# CORS configuration (added last, so it also covers errors from the size limit)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
-    allow_credentials=False,  # Login uses a Bearer header, not cookies
+    allow_credentials=False,  # The web app calls the API from its own address
     allow_methods=["*"],
     allow_headers=["*"],
 )
