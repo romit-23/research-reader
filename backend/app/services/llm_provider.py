@@ -5,19 +5,36 @@ import logging
 from typing import Optional, Dict, Any, List
 import httpx
 
-from app.core.config import PROVIDER_ENV_KEYS, IS_PROD
+from app.core.config import PROVIDER_ENV_KEYS, IS_PROD, OLLAMA_ALLOWED_URLS, OLLAMA_BASE_URL
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_OLLAMA_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+DEFAULT_OLLAMA_URL = OLLAMA_BASE_URL
+# What the web app sends when the user has not chosen an address.
+_CLIENT_DEFAULT_OLLAMA_URL = "http://localhost:11434"
 
 class LLMProviderError(Exception):
     """Custom exception for LLM provider errors."""
     pass
 
+def resolve_ollama_url(requested: Optional[str]) -> str:
+    """Return an approved Ollama address, or raise. Every Ollama request must go through this."""
+    url = (requested or "").strip().rstrip("/")
+    if not url or url == _CLIENT_DEFAULT_OLLAMA_URL:
+        return OLLAMA_BASE_URL
+    if url in OLLAMA_ALLOWED_URLS:
+        return url
+    raise LLMProviderError(
+        "This server may not call that Ollama address. "
+        "The server owner can approve it with OLLAMA_ALLOWED_URLS."
+    )
+
 async def get_ollama_models(base_url: str = DEFAULT_OLLAMA_URL) -> List[str]:
     """Fetch all locally installed models from Ollama."""
-    url = f"{base_url.rstrip('/')}/api/tags"
+    try:
+        url = f"{resolve_ollama_url(base_url)}/api/tags"
+    except LLMProviderError:
+        return []
     try:
         async with httpx.AsyncClient(timeout=4.0) as client:
             resp = await client.get(url)
@@ -243,7 +260,10 @@ async def test_llm_connection(
     provider = provider.lower()
 
     if provider == "ollama":
-        url = f"{ollama_url.rstrip('/')}/api/tags"
+        try:
+            url = f"{resolve_ollama_url(ollama_url)}/api/tags"
+        except LLMProviderError as e:
+            return {"success": False, "provider": "ollama", "message": str(e)}
         try:
             async with httpx.AsyncClient(timeout=4.0) as client:
                 resp = await client.get(url)
@@ -543,7 +563,7 @@ async def _generate_ollama(
     temperature: float,
 ) -> str:
     """Generate response via Ollama REST API (/api/chat)."""
-    base_url = ollama_url.rstrip("/")
+    base_url = resolve_ollama_url(ollama_url)
     model_name = model
 
     if not model_name:
