@@ -25,8 +25,8 @@ app = FastAPI(
 # CORS configuration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=CORS_ORIGINS + ["*"],  # Allow development and production origins
-    allow_credentials=True,
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=False,  # Login uses a Bearer header, not cookies
     allow_methods=["*"],
     allow_headers=["*"],
 )

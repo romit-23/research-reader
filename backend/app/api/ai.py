@@ -313,6 +313,7 @@ async def chat_with_document(
     doc_name = "the paper"
     cited_chunks: List[CitedChunk] = []
     context_text = ""
+    system_prompt = "You are ResearchReader AI, a knowledgeable, rigorous academic research assistant."
 
     if payload.document_id and current_user:
         doc = db.query(Document).filter(Document.id == payload.document_id, Document.user_id == current_user.id).first()

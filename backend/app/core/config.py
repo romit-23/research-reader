@@ -1,4 +1,5 @@
 import os
+import secrets
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -38,7 +39,29 @@ PROVIDER_ENV_KEYS = {
 }
 
 # Security & JWT settings
-SECRET_KEY = os.getenv("SECRET_KEY", "research-reader-secret-key-super-secure-change-in-prod-2026")
+# Values that have been published in this repository, so anyone could sign tokens with them.
+_PUBLISHED_SECRET_KEYS = {
+    "research-reader-secret-key-super-secure-change-in-prod-2026",
+    "change-this-in-production-to-a-random-secret",
+}
+MIN_SECRET_KEY_LENGTH = 32
+
+def load_secret_key(value: str | None, is_local: bool) -> str:
+    """Return the token signing key, and refuse to run on a missing, short or published one.
+
+    Local mode without a key gets a random one, so sessions end when the server restarts.
+    """
+    key = (value or "").strip()
+    if not key and is_local:
+        return secrets.token_urlsafe(48)
+    if key in _PUBLISHED_SECRET_KEYS or len(key) < MIN_SECRET_KEY_LENGTH:
+        raise RuntimeError(
+            f"SECRET_KEY must be a private random value of at least {MIN_SECRET_KEY_LENGTH} characters. "
+            'Create one with: python -c "import secrets; print(secrets.token_urlsafe(48))"'
+        )
+    return key
+
+SECRET_KEY = load_secret_key(os.getenv("SECRET_KEY"), IS_LOCAL)
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
 
@@ -46,7 +69,17 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
 _raw_admin_emails = os.getenv("ADMIN_EMAILS", "")
 ADMIN_EMAILS = {e.strip().lower() for e in _raw_admin_emails.split(",") if e.strip()}
 
+def _split_env(name: str) -> list[str]:
+    return [item.strip().rstrip("/") for item in os.getenv(name, "").split(",") if item.strip()]
+
+# Ollama servers this backend may call. Callers may pick one of these, never any other address:
+# otherwise anyone could make the server send requests into its own private network (SSRF).
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "").strip().rstrip("/") or "http://localhost:11434"
+OLLAMA_ALLOWED_URLS = {OLLAMA_BASE_URL, *_split_env("OLLAMA_ALLOWED_URLS")}
+
+# Websites whose pages may call this API. Add your own with CORS_ORIGINS=https://a.com,https://b.com
 CORS_ORIGINS = [
+    *_split_env("CORS_ORIGINS"),
     "https://research-reader-psi.vercel.app",
     "http://localhost:5173",
     "http://127.0.0.1:5173",

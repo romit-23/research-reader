@@ -75,6 +75,8 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
 
     const loadingTask = pdfjsLib.getDocument({
       url: pdfUrl,
+      // PDF.js 3 can run code hidden in a PDF's fonts unless this is off (CVE-2024-4367)
+      isEvalSupported: false,
       cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
       cMapPacked: true,
     });

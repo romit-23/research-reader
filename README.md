@@ -80,7 +80,11 @@ python -m pip install -r backend/requirements.txt
 Copy-Item backend/.env.example backend/.env
 ```
 
-Edit `backend/.env` and replace `SECRET_KEY` with a random value for your installation. Environment files are excluded from Git.
+Create a private signing key and paste it into `backend/.env` as `SECRET_KEY`. The server does not start without one, unless `ENVIRONMENT=local`. Environment files are excluded from Git.
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
 
 With the Python environment active:
 
@@ -111,7 +115,7 @@ VITE_API_URL=http://localhost:8000
 
 Open **AI Settings** in the reader and choose a provider, model, and API key where required. Supported providers are **Gemini, OpenAI, Anthropic, Groq, DeepSeek, and Ollama**.
 
-For local models, run Ollama separately with an installed model. Set the Ollama URL in AI Settings; the default is `http://localhost:11434`.
+For local models, run Ollama separately with an installed model. The backend calls `OLLAMA_BASE_URL`, by default `http://localhost:11434`. To use another address in AI Settings, approve it first with `OLLAMA_ALLOWED_URLS`.
 
 Server-side defaults can also be configured in `backend/.env`:
 
@@ -119,9 +123,11 @@ Server-side defaults can also be configured in `backend/.env`:
 | --- | --- |
 | `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `DEEPSEEK_API_KEY` | Optional server-side provider keys |
 | `OLLAMA_BASE_URL` | Local Ollama endpoint |
+| `OLLAMA_ALLOWED_URLS` | Other Ollama addresses users may choose, comma-separated. All others are refused |
+| `CORS_ORIGINS` | Extra websites allowed to call the API, comma-separated |
 | `ENVIRONMENT` | `prod` for the cloud-provider default; `local` for the Ollama default |
 | `DATABASE_URL` | SQLite or PostgreSQL connection string |
-| `SECRET_KEY` | Signing secret for account sessions |
+| `SECRET_KEY` | Signing secret for account sessions, at least 32 characters. Required in `prod` |
 | `ADMIN_EMAILS` | Comma-separated account emails with admin access |
 
 See [backend/.env.example](backend/.env.example) for the complete configuration template.
